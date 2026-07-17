@@ -54,6 +54,19 @@ func WithHealthPath(path string) Option {
 	}
 }
 
+// WithReadyPath overrides the readiness endpoint path.
+func WithReadyPath(path string) Option {
+	return func(c *Client) error {
+		path = strings.TrimSpace(path)
+		if path == "" || path[0] != '/' {
+			return fmt.Errorf("ready path must start with '/'")
+		}
+
+		c.readyPath = path
+		return nil
+	}
+}
+
 // WithCoTEventsPath overrides the CoT events endpoint path.
 func WithCoTEventsPath(path string) Option {
 	return func(c *Client) error {

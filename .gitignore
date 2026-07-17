@@ -10,6 +10,12 @@
 bin/
 dist/
 
+# Keep a committed placeholder so `go:embed dist/*` compiles on fresh clones;
+# `make ui-build` overwrites it with real assets locally.
+!web/ui/dist/
+web/ui/dist/*
+!web/ui/dist/index.html
+
 # Test binary, built with `go test -c`
 *.test
 

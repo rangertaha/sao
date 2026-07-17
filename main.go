@@ -8,10 +8,18 @@ import (
 	saocli "github.com/rangertaha/sao/internal/cli"
 )
 
+// osExit is a seam so tests can observe the exit code.
+var osExit = os.Exit
+
 func main() {
+	osExit(run(os.Args))
+}
+
+func run(args []string) int {
 	app := saocli.NewApp()
-	if err := app.Run(context.Background(), os.Args); err != nil {
+	if err := app.Run(context.Background(), args); err != nil {
 		log.Printf("sao: %v", err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }

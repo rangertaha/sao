@@ -1,132 +1,100 @@
+// Package toc hosts the SAO plugin runtime: it connects the embedded NATS
+// bus and manages the lifecycle of every enabled plugin.
 package toc
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
+	"log/slog"
+	"strings"
+	"time"
 
 	"github.com/rangertaha/sao/internal/config"
 	embeddednats "github.com/rangertaha/sao/internal/nats"
+	"github.com/rangertaha/sao/internal/plugins/apisvc"
+	"github.com/rangertaha/sao/internal/plugins/cotsvc"
+	"github.com/rangertaha/sao/pkg/plugin"
 )
 
-// Server is the TOC server orchestrator.
+const stopTimeout = 5 * time.Second
+
+// Server orchestrates SAO plugins on top of the embedded NATS bus.
 type Server struct {
-	cfg     *config.Config
-	nats    *embeddednats.Embedded
-	runtime *Runtime
+	cfg      *config.Config
+	nats     *embeddednats.Embedded
+	registry *plugin.Registry
+	logger   *slog.Logger
 }
 
-// NewServer creates a TOC server.
+// NewServer creates a plugin host with the built-in plugins registered.
 func NewServer(cfg *config.Config, natsRuntime *embeddednats.Embedded) *Server {
+	registry := plugin.NewRegistry()
+
+	// Built-in registrations cannot collide, so errors are impossible here;
+	// pkg/plugin tests cover the failure modes.
+	_ = registry.Register(cotsvc.Name, func() plugin.Plugin {
+		return cotsvc.New(cfg.CoT.SubjectPrefix, cfg.CoT.ParsedFormats())
+	})
+	_ = registry.Register(apisvc.Name, func() plugin.Plugin {
+		return apisvc.New(cfg.Server.Address, cfg.CoT.SubjectPrefix)
+	})
+
 	return &Server{
-		cfg:     cfg,
-		nats:    natsRuntime,
-		runtime: NewRuntime(),
+		cfg:      cfg,
+		nats:     natsRuntime,
+		registry: registry,
+		logger:   slog.Default(),
 	}
 }
 
-// Run starts TOC server runtime.
+// Registry exposes the plugin registry so embedders can add plugins before
+// calling Run.
+func (s *Server) Registry() *plugin.Registry {
+	return s.registry
+}
+
+// Run starts every enabled plugin, blocks until ctx is done, then stops
+// plugins in reverse start order.
 func (s *Server) Run(ctx context.Context) error {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/v1/health", s.handleHealth)
-	mux.HandleFunc("/v1/ready", s.handleReady)
-	mux.HandleFunc("/v1/cot/events", s.handleCoTEvents)
-
-	httpServer := &http.Server{
-		Addr:    s.cfg.Server.Address,
-		Handler: mux,
+	nc, err := s.nats.Connect()
+	if err != nil {
+		return fmt.Errorf("connect to nats: %w", err)
 	}
+	defer nc.Close()
 
-	errCh := make(chan error, 1)
-	go func() {
-		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errCh <- err
+	env := plugin.Env{Conn: nc, Logger: s.logger}
+
+	var started []plugin.Plugin
+	stopAll := func() error {
+		var errs []error
+		for i := len(started) - 1; i >= 0; i-- {
+			stopCtx, cancel := context.WithTimeout(context.Background(), stopTimeout)
+			if err := started[i].Stop(stopCtx); err != nil {
+				errs = append(errs, fmt.Errorf("stop plugin %s: %w", started[i].Info().Name, err))
+			}
+			cancel()
 		}
-	}()
-
-	select {
-	case <-ctx.Done():
-		return httpServer.Shutdown(context.Background())
-	case err := <-errCh:
-		return err
-	}
-}
-
-func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
+		return errors.Join(errs...)
 	}
 
-	resp := map[string]string{
-		"status":   "ok",
-		"nats_url": s.nats.URL(),
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(resp)
-}
-
-func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	checks := map[string]bool{
-		"config_loaded": s.cfg != nil,
-		"nats_ready":    s.nats != nil && s.nats.URL() != "",
-		"runtime_ready": s.runtime != nil && s.runtime.Router != nil,
-	}
-
-	ready := true
-	for _, ok := range checks {
+	for _, name := range s.cfg.Plugins.Enabled {
+		factory, ok := s.registry.Lookup(name)
 		if !ok {
-			ready = false
-			break
+			return errors.Join(
+				fmt.Errorf("unknown plugin %q (registered: %s)", name, strings.Join(s.registry.Names(), ", ")),
+				stopAll(),
+			)
 		}
+
+		p := factory()
+		if err := p.Start(ctx, env); err != nil {
+			return errors.Join(fmt.Errorf("start plugin %s: %w", name, err), stopAll())
+		}
+		started = append(started, p)
+		s.logger.Info("plugin started", "plugin", name, "version", p.Info().Version)
 	}
 
-	resp := map[string]any{
-		"ready":  ready,
-		"checks": checks,
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	if !ready {
-		w.WriteHeader(http.StatusServiceUnavailable)
-	} else {
-		w.WriteHeader(http.StatusOK)
-	}
-	_ = json.NewEncoder(w).Encode(resp)
-}
-
-func (s *Server) handleCoTEvents(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	const maxBodyBytes = 1 << 20 // 1MB safeguard.
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
-	if err != nil {
-		http.Error(w, fmt.Sprintf("read body: %v", err), http.StatusBadRequest)
-		return
-	}
-
-	delivered, err := s.runtime.RouteRawEvent(body)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("invalid cot event: %v", err), http.StatusBadRequest)
-		return
-	}
-
-	resp := map[string]any{
-		"status":    "accepted",
-		"delivered": delivered,
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusAccepted)
-	_ = json.NewEncoder(w).Encode(resp)
+	<-ctx.Done()
+	return stopAll()
 }

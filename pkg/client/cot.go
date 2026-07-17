@@ -1,18 +1,24 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"fmt"
-	"strings"
 )
 
 // PublishCoT publishes a CoT XML event to the server.
 func (c *Client) PublishCoT(ctx context.Context, eventXML []byte) error {
-	if len(strings.TrimSpace(string(eventXML))) == 0 {
-		return fmt.Errorf("CoT event XML is empty")
+	return c.PublishCoTWithContentType(ctx, "application/xml", eventXML)
+}
+
+// PublishCoTWithContentType publishes a CoT event in any server-supported
+// encoding: application/xml or application/json.
+func (c *Client) PublishCoTWithContentType(ctx context.Context, contentType string, event []byte) error {
+	if len(bytes.TrimSpace(event)) == 0 {
+		return fmt.Errorf("CoT event payload is empty")
 	}
 
-	req, err := c.newRequest(ctx, "POST", c.cotEventsPath, "application/xml", eventXML)
+	req, err := c.newRequest(ctx, "POST", c.cotEventsPath, contentType, event)
 	if err != nil {
 		return err
 	}

@@ -38,7 +38,9 @@ func NewServerCommand() *cli.Command {
 			runCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 			defer stop()
 
-			natsRuntime, err := embeddednats.Start(runCtx, cfg.NATS)
+			// The bus is shut down via the defer below, after server.Run has
+			// drained every plugin — never on runCtx cancellation directly.
+			natsRuntime, err := embeddednats.Start(cfg.NATS)
 			if err != nil {
 				return fmt.Errorf("start embedded nats: %w", err)
 			}

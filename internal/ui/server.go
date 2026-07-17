@@ -1,22 +1,28 @@
+// Package ui serves the embedded SAO web UI.
 package ui
 
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
+	"time"
+
+	uiassets "github.com/rangertaha/sao/web/ui"
 )
+
+const shutdownTimeout = 5 * time.Second
+
+// AssetHandler returns an HTTP handler for embedded UI assets.
+func AssetHandler() http.Handler {
+	return uiassets.FileServer()
+}
 
 // Serve starts serving embedded UI assets and stops on context cancellation.
 func Serve(ctx context.Context, addr string) error {
-	handler, err := AssetHandler()
-	if err != nil {
-		return fmt.Errorf("create asset handler: %w", err)
-	}
-
 	server := &http.Server{
-		Addr:    addr,
-		Handler: handler,
+		Addr:              addr,
+		Handler:           AssetHandler(),
+		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	errCh := make(chan error, 1)
@@ -28,7 +34,9 @@ func Serve(ctx context.Context, addr string) error {
 
 	select {
 	case <-ctx.Done():
-		return server.Shutdown(context.Background())
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		return server.Shutdown(shutdownCtx)
 	case err := <-errCh:
 		return err
 	}

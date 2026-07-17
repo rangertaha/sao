@@ -3,7 +3,9 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 )
 
 // HealthStatus is returned by the health endpoint.
@@ -37,15 +39,24 @@ func (c *Client) Health(ctx context.Context) (*HealthStatus, error) {
 	return &out, nil
 }
 
-// Ready requests server readiness.
+// Ready requests server readiness. A 503 with a readiness payload is a
+// valid "not ready" answer, not an error: the caller gets the parsed
+// checks with Ready=false.
 func (c *Client) Ready(ctx context.Context) (*ReadyStatus, error) {
-	req, err := c.newRequest(ctx, "GET", "/v1/ready", "", nil)
+	req, err := c.newRequest(ctx, "GET", c.readyPath, "", nil)
 	if err != nil {
 		return nil, err
 	}
 
 	payload, err := c.do(req)
 	if err != nil {
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusServiceUnavailable {
+			var out ReadyStatus
+			if jsonErr := json.Unmarshal(apiErr.Body, &out); jsonErr == nil {
+				return &out, nil
+			}
+		}
 		return nil, err
 	}
 

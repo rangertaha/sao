@@ -1,13 +1,15 @@
 # Contributing
 
 ## Development Requirements
-- Go 1.22+
+- Go 1.25+
 - `golangci-lint` installed locally
 
 ## Project Layout Guidelines
-- Put executables in `cmd/<name>`.
+- The single binary entry point is `main.go`; commands live in `internal/cli`.
 - Keep non-exported server internals in `internal/...`.
-- Keep reusable libraries for external consumers in `pkg/...`.
+- Keep reusable libraries for external consumers in `pkg/...` (plugin SDK, API client).
+- New server capabilities should be plugins (`internal/plugins/<name>`) that talk to the
+  NATS bus; see `pkg/plugin` for the SDK.
 - Keep modules small and focused by responsibility.
 
 ## Coding Conventions
@@ -31,6 +33,8 @@ make lint
 ```
 
 ## Testing
+- The repository enforces **100% statement coverage** (`make cover`); new code must ship
+  with tests that keep the gate green.
 - Co-locate tests with the package under test.
-- Use `httptest` for HTTP boundaries.
+- Use `httptest` for HTTP boundaries and the embedded NATS server for bus boundaries.
 - Favor table-driven tests for parser and router logic.

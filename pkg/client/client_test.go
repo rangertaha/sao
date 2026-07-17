@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -132,8 +133,8 @@ func TestAPIError(t *testing.T) {
 		t.Fatal("expected error but got nil")
 	}
 
-	apiErr, ok := err.(*APIError)
-	if !ok {
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected *APIError but got %T", err)
 	}
 	if apiErr.StatusCode != http.StatusBadRequest {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/hashicorp/hcl/v2/gohcl"
 	"github.com/hashicorp/hcl/v2/hclparse"
+	"github.com/rangertaha/sao/internal/cot"
 )
 
 // EnsureConfig creates a config file from the embedded default if missing.
@@ -27,7 +28,9 @@ func EnsureConfig(path string) error {
 		return fmt.Errorf("create config directory: %w", err)
 	}
 
-	if err := os.WriteFile(path, DefaultConfigBytes(), 0o644); err != nil {
+	// 0600: the config may grow credentials (LDAP, tokens) later; only the
+	// service user needs to read it.
+	if err := os.WriteFile(path, DefaultConfigBytes(), 0o600); err != nil {
 		return fmt.Errorf("write default config: %w", err)
 	}
 
@@ -85,6 +88,24 @@ func validate(cfg *Config) error {
 	}
 	if cfg.NATS.Port <= 0 || cfg.NATS.Port > 65535 {
 		return fmt.Errorf("nats port must be between 1 and 65535")
+	}
+
+	prefix := cfg.CoT.SubjectPrefix
+	if strings.ContainsAny(prefix, " \t*>") ||
+		strings.HasPrefix(prefix, ".") || strings.HasSuffix(prefix, ".") ||
+		strings.Contains(prefix, "..") {
+		return fmt.Errorf("cot subject_prefix %q must be a literal NATS subject prefix", prefix)
+	}
+	for _, format := range cfg.CoT.Formats {
+		if _, err := cot.ParseFormat(format); err != nil {
+			return fmt.Errorf("cot formats: %w", err)
+		}
+	}
+
+	for _, name := range cfg.Plugins.Enabled {
+		if strings.TrimSpace(name) == "" {
+			return fmt.Errorf("plugins enabled entries cannot be empty")
+		}
 	}
 	return nil
 }

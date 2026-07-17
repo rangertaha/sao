@@ -1,3 +1,6 @@
+// Package ui embeds the built React UI assets. A committed placeholder
+// index.html keeps the embed valid on fresh clones; `make ui-build`
+// replaces it with the real build output.
 package ui
 
 import (
@@ -12,11 +15,9 @@ import (
 var dist embed.FS
 
 // FileServer returns a handler serving embedded UI assets with SPA fallback.
-func FileServer() (http.Handler, error) {
-	sub, err := fs.Sub(dist, "dist")
-	if err != nil {
-		return nil, err
-	}
+func FileServer() http.Handler {
+	// fs.Sub only fails on invalid path syntax; "dist" is always valid.
+	sub, _ := fs.Sub(dist, "dist")
 
 	fileServer := http.FileServer(http.FS(sub))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -25,12 +26,14 @@ func FileServer() (http.Handler, error) {
 			cleanPath = "/"
 		}
 
-		// For SPA routes, serve index.html unless path looks like an asset.
+		// For SPA routes, serve the index unless the path looks like an
+		// asset. Rewriting to "/" (not "/index.html") avoids FileServer's
+		// canonical redirect, which would loop back here forever.
 		if !strings.Contains(path.Base(cleanPath), ".") {
 			r = r.Clone(r.Context())
-			r.URL.Path = "/index.html"
+			r.URL.Path = "/"
 		}
 
 		fileServer.ServeHTTP(w, r)
-	}), nil
+	})
 }

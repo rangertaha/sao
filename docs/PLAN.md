@@ -1,5 +1,10 @@
 # SAO TOC Server Implementation Plan
 
+> **Status (2026-07-17):** this initial plan is complete except where noted below.
+> The architecture has since evolved into a NATS-microservices plugin model
+> (`pkg/plugin`, `internal/plugins/*`) — see the README and `docs/BACKLOG.md` for the
+> current design and the TAK-parity roadmap.
+
 ## Goal
 Build a TOC server using `urfave/cli/v3` with:
 - Root command: `sao`
@@ -152,31 +157,31 @@ Build a TOC server using `urfave/cli/v3` with:
 ```
 
 ## Task Checklist
-- [ ] Add `urfave/cli/v3` dependency
-- [ ] Implement root command `sao`
-- [ ] Register `server` and `ui` subcommands
-- [ ] Add embedded default HCL config file under config package
-- [ ] Implement config create/load for `/etc/sao/config.hcl`
-- [ ] Implement embedded NATS startup/shutdown
-- [ ] Implement TOC server startup path in `server` command
-- [ ] Create dedicated `internal/cot` module boundaries and interfaces
-- [ ] Implement TAK-compatible CoT parser and validation in `internal/cot`
-- [ ] Implement CoT routing and fanout logic in `internal/cot`
-- [ ] Add CoT routing observability (metrics/logging IDs)
-- [ ] Create `pkg/client` reusable Go client library
-- [ ] Add server health and CoT publish client methods
-- [ ] Add unit tests for client request/response behavior
-- [ ] Add baseline Go quality tooling and contributor standards
-- [ ] Add CI and dependency automation (`.github/workflows`, Dependabot)
-- [ ] Add PR template, CODEOWNERS, and security policy
-- [ ] Add React UI source and build pipeline (`web/ui`)
-- [ ] Embed built UI assets into the Go binary
-- [ ] Implement `ui` command static server with SPA fallback behavior
-- [ ] Enforce package boundaries and avoid circular dependencies
-- [ ] Add focused unit tests per module (`config`, `nats`, `toc`, `cot`)
-- [ ] Add help text, examples, and startup validation
-- [ ] Verify startup, shutdown, and CoT routing execution paths
-- [ ] Update project documentation with config details
+- [x] Add `urfave/cli/v3` dependency
+- [x] Implement root command `sao`
+- [x] Register `server` and `ui` subcommands
+- [x] Add embedded default HCL config file under config package
+- [x] Implement config create/load for `/etc/sao/config.hcl`
+- [x] Implement embedded NATS startup/shutdown
+- [x] Implement TOC server startup path in `server` command
+- [x] Create dedicated `internal/cot` module boundaries and interfaces
+- [x] Implement TAK-compatible CoT parser and validation in `internal/cot`
+- [x] Implement CoT routing and fanout logic in `internal/cot`
+- [ ] Add CoT routing observability (delivered/dropped counters exist; metrics endpoint and message ids pending)
+- [x] Create `pkg/client` reusable Go client library
+- [x] Add server health and CoT publish client methods
+- [x] Add unit tests for client request/response behavior
+- [x] Add baseline Go quality tooling and contributor standards
+- [x] Add CI and dependency automation (`.github/workflows`, Dependabot)
+- [x] Add PR template, CODEOWNERS, and security policy
+- [x] Add React UI source and build pipeline (`web/ui`)
+- [x] Embed built UI assets into the Go binary
+- [x] Implement `ui` command static server with SPA fallback behavior
+- [x] Enforce package boundaries and avoid circular dependencies
+- [x] Add focused unit tests per module (`config`, `nats`, `toc`, `cot`)
+- [x] Add help text, examples, and startup validation
+- [x] Verify startup, shutdown, and CoT routing execution paths
+- [x] Update project documentation with config details
 
 ## Risks and Mitigations
 - Risk: Early command structure may not match future architecture  
@@ -187,6 +192,7 @@ Build a TOC server using `urfave/cli/v3` with:
   Mitigation: Make ports configurable and include conflict diagnostics.
 - Risk: TAK compatibility expectations can exceed initial implementation scope  
   Mitigation: Define a staged compatibility matrix and publish supported features per milestone.
+  See `docs/BACKLOG.md` for the full TAK Server parity backlog and compatibility matrix.
 - Risk: CoT routing bugs can cause message loss or loops  
   Mitigation: Add routing tests, dedup/loop-prevention rules, and delivery metrics.
 - Risk: Inconsistent UX between subcommands  

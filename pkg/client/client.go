@@ -12,6 +12,7 @@ import (
 
 const (
 	defaultHealthPath = "/v1/health"
+	defaultReadyPath  = "/v1/ready"
 	defaultCoTPath    = "/v1/cot/events"
 	defaultUserAgent  = "sao-client/0.1"
 )
@@ -28,6 +29,7 @@ type Client struct {
 	bearerToken   string
 	userAgent     string
 	healthPath    string
+	readyPath     string
 	cotEventsPath string
 }
 
@@ -51,6 +53,7 @@ func New(baseURL string, opts ...Option) (*Client, error) {
 		httpClient:    http.DefaultClient,
 		userAgent:     defaultUserAgent,
 		healthPath:    defaultHealthPath,
+		readyPath:     defaultReadyPath,
 		cotEventsPath: defaultCoTPath,
 	}
 
@@ -97,7 +100,7 @@ func (c *Client) do(req *http.Request) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("execute request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	payload, err := io.ReadAll(resp.Body)
 	if err != nil {
